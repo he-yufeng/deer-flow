@@ -57,7 +57,13 @@ _EGRESS_SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{20,}\b"),
     re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b"),
     re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b"),
-    re.compile(r"(?im)\b(token|password|passwd|api[_-]?key|secret|credential|signature)s?\b\s*[:=]\s*[\"']?([^\"'\s#]+)"),
+)
+# A separator may introduce the credential word (access_token, MY_API_KEY),
+# but a run of letters may not (tokenizer, secretive); quoted keys are JSON
+# and shell spellings. The leading guard matches skillscan's text rule.
+_SECRET_ASSIGNMENT_RE = re.compile(
+    r"(?im)(?<![A-Za-z0-9])((?:token|password|passwd|api[_-]?key|secret|credential|signature)s?)"
+    r"(\b[\"']?\s*[:=]\s*[\"']?)([^\"'\s#]+)([\"']?)"
 )
 # The patterns above only reach a value that follows a secret-like key. Two
 # credential carriers have no such key: a URL's user info
@@ -98,6 +104,10 @@ def _redact_cookie_header(match: re.Match[str]) -> str:
     return f"{match.group(1)}{_EGRESS_REDACTION}"
 
 
+def _redact_secret_assignment(match: re.Match[str]) -> str:
+    return f"{match.group(1)}{match.group(2)}{_EGRESS_REDACTION}{match.group(4)}"
+
+
 def redact_egress_text(text: str) -> str:
     """Scrub likely secrets from text before it is pushed to external IM."""
     if not text:
@@ -110,10 +120,8 @@ def redact_egress_text(text: str) -> str:
     redacted = _AUTH_HEADER_RE.sub(_redact_auth_header, redacted)
     redacted = _COOKIE_HEADER_RE.sub(_redact_cookie_header, redacted)
     for pattern in _EGRESS_SECRET_PATTERNS:
-        if pattern.groups:
-            redacted = pattern.sub(lambda match: f"{match.group(1)}={_EGRESS_REDACTION}", redacted)
-        else:
-            redacted = pattern.sub(_EGRESS_REDACTION, redacted)
+        redacted = pattern.sub(_EGRESS_REDACTION, redacted)
+    redacted = _SECRET_ASSIGNMENT_RE.sub(_redact_secret_assignment, redacted)
     return redacted
 
 

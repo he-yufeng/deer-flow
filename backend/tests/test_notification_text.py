@@ -263,6 +263,26 @@ def test_secret_on_the_first_line_is_redacted():
     assert "Result: token=[redacted]" in text
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("deployed with ACCESS_TOKEN=oauth-secret", "deployed with ACCESS_TOKEN=[redacted]"),
+        ("GITHUB_TOKEN=token-secret", "GITHUB_TOKEN=[redacted]"),
+        ('{"api_key": "api-secret", "next": 1}', '{"api_key": "[redacted]", "next": 1}'),
+        ('{"client_secret": "client-secret"}', '{"client_secret": "[redacted]"}'),
+        ("client_secret: 'client-secret'", "client_secret: '[redacted]'"),
+        ('token="quoted-secret"', 'token="[redacted]"'),
+    ],
+)
+def test_redact_egress_text_scrubs_prefixed_and_quoted_key_assignments(text, expected):
+    assert redact_egress_text(text) == expected
+
+
+@pytest.mark.parametrize("text", ["tokenizer: abc123", "secretive: abc123", "passwordless: abc123", "mytoken=abc123"])
+def test_redact_egress_text_leaves_midword_key_names_alone(text):
+    assert redact_egress_text(text) == text
+
+
 def test_redact_egress_text_scrubs_url_user_info():
     redacted = redact_egress_text("deployed with postgres://admin:hunter2@db.internal:5432/deerflow")
 
