@@ -737,6 +737,9 @@ class CoordinationWorkers:
         return run_id
 
     async def cancel(self, runs, owner, task_id, revision):
+        authority = runs.capture_authority()
+        if authority is None or "runs:cancel" not in authority["permissions"]:
+            raise AgentRunError(403, "Permission denied: runs:cancel")
         task = await self.repo.request_cancel(owner, task_id, expected_revision=revision)
         if task["status"] == TaskStatus.CANCELLED:
             return task
