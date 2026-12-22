@@ -8,6 +8,7 @@ from langchain.tools import ToolRuntime, tool
 from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.types import Command, Overwrite
 
+from deerflow.agents.middlewares.model_response import has_tool_call_intent
 from deerflow.agents.middlewares.tool_call_metadata import clone_ai_message_with_tool_calls
 from deerflow.runtime.runs.input_control import run_input_control
 from deerflow.runtime.runs.schemas import GOAL_RUN_HARD_STOP_REASONS
@@ -94,7 +95,7 @@ async def _replan_pending_steer(state, runtime):
         return None
     messages = state.get("messages") or []
     message = messages[-1] if messages else None
-    if not isinstance(message, AIMessage) or not (message.tool_calls or message.invalid_tool_calls) or not await control.pending():
+    if not isinstance(message, AIMessage) or not has_tool_call_intent(message) or not await control.pending():
         return None
 
     from deerflow_extension_api.provenance import ContentKind, provenance_kwargs

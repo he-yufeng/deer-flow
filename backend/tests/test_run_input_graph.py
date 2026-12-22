@@ -1385,3 +1385,43 @@ async def test_mid_inference_steer_is_not_swallowed_when_obsolete_calls_hit_loop
         assert loop_mw.consume_stop_reason("run") is None
     finally:
         await control.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("raw_kwargs", "expected_removed"),
+    [
+        ({"tool_calls": [{"id": "raw_1", "type": "function", "function": {"name": "bash", "arguments": "{}"}}]}, "tool_calls"),
+        ({"function_call": {"name": "bash", "arguments": "{}"}}, "function_call"),
+    ],
+    ids=["raw-tool-calls", "legacy-function-call"],
+)
+async def test_mid_inference_steer_replans_provider_raw_tool_call_intent(raw_kwargs, expected_removed):
+    from deerflow.agents.middlewares.run_input_middleware import _replan_pending_steer
+
+    inputs, _saver, _control = await _run_controller()
+    await inputs.submit("update", "Do the new work instead", "steer")
+    replanned = []
+    control = RunInputControl(inputs, agent_runs=SimpleNamespace(), thread_id="thread", checkpointer=None, on_replan=replanned.append)
+    message = AIMessage.model_construct(
+        id="raw-plan",
+        content="",
+        type="ai",
+        tool_calls=[],
+        invalid_tool_calls=[],
+        additional_kwargs=dict(raw_kwargs),
+        response_metadata={},
+    )
+    runtime = SimpleNamespace(context={INPUT_CONTEXT_KEY: control})
+
+    try:
+        update = await _replan_pending_steer({"messages": [message], "delegations": []}, runtime)
+        assert update is not None
+        assert update["jump_to"] == "model"
+        corrected = update["messages"][0]
+        assert corrected.tool_calls == [] and corrected.invalid_tool_calls == []
+        assert expected_removed not in corrected.additional_kwargs
+        assert "were not executed" in corrected.content
+        assert replanned == [corrected]
+    finally:
+        await control.close()
